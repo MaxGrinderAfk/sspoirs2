@@ -12,8 +12,9 @@
 
 struct PendingPacket {
     QByteArray data;
-    qint64     sentAt  = 0;
-    int        retries = 0;
+    qint64     sentAt      = 0;
+    int        retries     = 0;
+    qint64     payloadSize = 0;
 };
 
 struct UdpSession {
@@ -38,6 +39,8 @@ struct UdpSession {
     QFile*     file            = nullptr;
     qint64     fileSize        = 0;
     qint64     sessionBytes    = 0;
+    qint64     ackedBytes      = 0;
+    qint64     downloadStartOffset = 0;
     bool       eofFlagReceived = false;
     QElapsedTimer transferTimer;
     QByteArray writeBuf;
@@ -99,6 +102,7 @@ private:
     QTimer*                    m_timer;
     QMap<QString, UdpSession*> m_sessions;
     QMap<QString, qint64>      m_partialUploads;
+    QMap<QString, qint64>      m_partialDownloads;
 };
 
 #endif

@@ -19,10 +19,10 @@ add_executable(tcp_server
     tcpserver.h
 
 
-    commandprocessor.cpp
-    commandprocessor.h
-    filetransfer.cpp
-    filetransfer.h
+
+
+
+
     udpserver.h udpserver.cpp
     udpprotocol.h
 )

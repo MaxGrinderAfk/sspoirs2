@@ -163,9 +163,14 @@ void UdpServer::handleAck(UdpSession* s, const Packet& pkt)
     quint32 ackNum = pkt.ack;
 
     auto it = s->sendWnd.begin();
-    while (it != s->sendWnd.end() && it.key() < ackNum)
+    while (it != s->sendWnd.end() && it.key() < ackNum) {
+        s->ackedBytes += it.value().payloadSize;
         it = s->sendWnd.erase(it);
+    }
     s->sendBase = ackNum;
+
+    QString dlKey = s->addr.toString() + QLatin1Char(':') + s->filename;
+    m_partialDownloads[dlKey] = s->downloadStartOffset + s->ackedBytes;
 
     bool fileExhausted = s->file
                          && s->file->atEnd()
@@ -258,6 +263,14 @@ void UdpServer::handleCmd(UdpSession* s, const Packet& pkt)
             return;
         }
         qint64 offset = parts.size() > 2 ? parts[2].toLongLong() : 0;
+        if (offset == 0) {
+            QString dlKey = s->addr.toString() + QLatin1Char(':') + parts[1];
+            if (m_partialDownloads.contains(dlKey)) {
+                offset = m_partialDownloads[dlKey];
+                qInfo() << "UDP: auto-resuming download of" << parts[1]
+                        << "from offset" << offset;
+            }
+        }
         startDownload(s, parts[1], offset);
     } else if (cmd == QLatin1String("UPLOAD")) {
         if (parts.size() < 3) {
@@ -314,7 +327,6 @@ void UdpServer::flushWriteBuf(UdpSession* s)
     m_partialUploads[partialKey] = s->file->pos();
 }
 
-// Pre-read READ_AHEAD_SIZE bytes into memory buffer to avoid per-packet file I/O.
 void UdpServer::refillReadAhead(UdpSession* s)
 {
     if (!s->file || s->file->atEnd())
@@ -325,7 +337,6 @@ void UdpServer::refillReadAhead(UdpSession* s)
     s->readAheadPos = 0;
 }
 
-// Read next MAX_PAYLOAD bytes from read-ahead buffer (not from disk).
 QByteArray UdpServer::readNextChunk(UdpSession* s)
 {
     if (s->readAheadPos >= s->readAheadBuf.size())
@@ -359,18 +370,23 @@ void UdpServer::startDownload(UdpSession* s, const QString& filename, qint64 off
         f->seek(offset);
 
     if (s->file) { s->file->close(); delete s->file; }
-    s->file         = f;
-    s->fileSize     = size;
-    s->sessionBytes = 0;
-    s->sendBase     = 0;
-    s->nextSeq      = 0;
+    s->file                = f;
+    s->filename            = filename;
+    s->fileSize            = size;
+    s->sessionBytes        = 0;
+    s->ackedBytes          = 0;
+    s->downloadStartOffset = offset;
+    s->sendBase            = 0;
+    s->nextSeq             = 0;
     s->sendWnd.clear();
     s->readAheadBuf.clear();
     s->readAheadPos = 0;
     s->mode         = UdpSession::Mode::Downloading;
     s->transferTimer.start();
 
-    // Pre-load first READ_AHEAD_SIZE bytes before sending anything
+    QString dlKey = s->addr.toString() + QLatin1Char(':') + filename;
+    m_partialDownloads[dlKey] = offset;
+
     refillReadAhead(s);
 
     sendCmdResp(s, QString("200 filesize=%1 offset=%2\r\n").arg(size).arg(offset));
@@ -430,7 +446,6 @@ void UdpServer::sendNextChunks(UdpSession* s)
                          && (s->readAheadPos >= s->readAheadBuf.size());
 
     while ((s->nextSeq - s->sendBase) < wnd && !fileExhausted) {
-        // Refill read-ahead if needed (one large read instead of many small ones)
         if (s->readAheadPos >= s->readAheadBuf.size())
             refillReadAhead(s);
 
@@ -453,9 +468,10 @@ void UdpServer::sendNextChunks(UdpSession* s)
         sendRaw(s->addr, s->port, data);
 
         PendingPacket pp;
-        pp.data    = data;
-        pp.sentAt  = now;
-        pp.retries = 0;
+        pp.data        = data;
+        pp.sentAt      = now;
+        pp.retries     = 0;
+        pp.payloadSize = chunk.size();
         s->sendWnd[s->nextSeq] = pp;
 
         s->sessionBytes += chunk.size();
@@ -492,11 +508,14 @@ void UdpServer::finishDownload(UdpSession* s)
     qint64  elapsed = s->transferTimer.elapsed();
     QString br      = formatBitrate(s->sessionBytes, elapsed);
 
-    qInfo() << "UDP Download complete:" << (s->file ? s->file->fileName() : "?")
+    qInfo() << "UDP Download complete:" << (s->file ? s->file->fileName() : s->filename)
             << "bytes:" << s->sessionBytes << "bitrate:" << br;
 
     sendCmdResp(s, QString("226 Download complete. Bytes: %1. %2\r\n")
                        .arg(s->sessionBytes).arg(br));
+
+    QString dlKey = s->addr.toString() + QLatin1Char(':') + s->filename;
+    m_partialDownloads.remove(dlKey);
 
     if (s->file) { s->file->close(); delete s->file; s->file = nullptr; }
     s->mode = UdpSession::Mode::None;
@@ -521,7 +540,6 @@ void UdpServer::onTimer()
         if (s->mode != UdpSession::Mode::Downloading || s->sendWnd.isEmpty())
             continue;
 
-        // Selective Repeat: retransmit only individually timed-out packets
         bool anyMaxRetries = false;
         for (auto& entry : s->sendWnd) {
             if (now - entry.sentAt < RETRANSMIT_MS)

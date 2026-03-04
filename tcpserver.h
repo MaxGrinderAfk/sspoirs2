@@ -22,6 +22,7 @@ static const socket_t INVALID_FD = -1;
 struct TcpClient {
     socket_t fd = INVALID_FD;
     QString  peerAddr;
+    quint16  peerPort = 0;
 
     QByteArray inBuf;
     QByteArray outBuf;

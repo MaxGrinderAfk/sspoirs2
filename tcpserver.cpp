@@ -241,6 +241,7 @@ void TcpServer::acceptNew()
     TcpClient* c = new TcpClient();
     c->fd       = cfd;
     c->peerAddr = QString::fromLatin1(ipbuf);
+    c->peerPort = ntohs(caddr.sin_port);
     c->lastActivity.start();
     m_clients.insert(cfd, c);
 

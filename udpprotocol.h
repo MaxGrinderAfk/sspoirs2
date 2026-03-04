@@ -10,10 +10,10 @@ namespace UdpProto {
 
 static const quint32 MAGIC            = 0x52554450U;
 static const int     HEADER_SIZE      = 20;
-static const int     MAX_PAYLOAD      = 32768;
-static const int     SERVER_WINDOW    = 256;
+static const int     MAX_PAYLOAD      = 8960;
+static const int     SERVER_WINDOW    = 64;
 static const int     DEFAULT_WINDOW   = 256;
-static const int     RETRANSMIT_MS    = 300;
+static const int     RETRANSMIT_MS    = 500;
 static const int     MAX_RETRIES      = 15;
 static const int     HB_INTERVAL_MS   = 5000;
 static const int     CONN_TIMEOUT_MS  = 30000;

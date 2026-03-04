@@ -62,8 +62,8 @@ int main(int argc, char *argv[])
     qInfo() << "Commands:";
     qInfo() << "  ECHO <message>";
     qInfo() << "  TIME";
-    qInfo() << "  UPLOAD filename filesize [offset]";
-    qInfo() << "  DOWNLOAD filename [offset]";
+    // qInfo() << "  UPLOAD filename filesize [offset]";
+    // qInfo() << "  DOWNLOAD filename [offset]";
     qInfo() << "  CLOSE / EXIT / QUIT";
     qInfo() << "";
     qInfo() << "UDP chunk size:" << UdpProto::MAX_PAYLOAD << "bytes";
